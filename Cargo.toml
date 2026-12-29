@@ -1,6 +1,6 @@
 [package]
 name = "opendisplay-win-gui"
-version = "1.0.3"
+version = "1.0.4"
 edition = "2024"
 description = "Liquid-glass desktop front end for the opendisplay-win sender"
 publish = false
