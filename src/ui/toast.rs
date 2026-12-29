@@ -19,12 +19,21 @@ pub fn draw(app: &mut App, ctx: &egui::Context) {
     let mut actions: Vec<(u64, ToastAction)> = Vec::new();
     let mut dismiss: Vec<u64> = Vec::new();
 
+    // Anchor bottom-right just above the 30px status bar. Never use
+    // `Layout::bottom_up` inside an `Area`: its child Ui starts with a full
+    // viewport-height available_height(), so bottom_up stretches the toast
+    // card to ~640px tall and Area::constrain then pins it to the top of the
+    // window. `top_down` keeps the Area compact to its real content size.
     egui::Area::new(egui::Id::unique("toasts"))
         .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-SPACE_4, -44.0))
         .order(egui::Order::Tooltip)
         .show(ctx, |ui| {
-            ui.with_layout(Layout::bottom_up(Align::Max), |ui| {
-                for toast in app.toasts.iter().rev() {
+            ui.with_layout(Layout::top_down(Align::Max), |ui| {
+                ui.set_width(TOAST_WIDTH + 2.0 * SPACE_3 as f32);
+                for (index, toast) in app.toasts.iter().enumerate() {
+                    if index > 0 {
+                        ui.add_space(SPACE_2);
+                    }
                     let t = app.tokens.clone();
                     let accent = match toast.level {
                         Level::Good => crate::theme::STATUS_OK,
@@ -83,7 +92,6 @@ pub fn draw(app: &mut App, ctx: &egui::Context) {
                                 });
                             }
                         });
-                    ui.add_space(SPACE_2);
                 }
             });
         });

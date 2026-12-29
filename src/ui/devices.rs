@@ -65,25 +65,30 @@ pub fn draw(app: &mut App, ui: &mut Ui) -> egui::Rect {
 fn device_card(app: &mut App, ui: &mut Ui, device: &crate::core::state::Device, index: Option<usize>) -> egui::Rect {
     let t = app.tokens.clone();
     let mut card_rect = egui::Rect::NOTHING;
+    let stopped = app.sender_known_stopped();
 
     ui.horizontal(|ui| {
-        widgets::status_dot(ui, dot_for(device.state, device.paused));
+        widgets::status_dot(ui, if stopped { DotKind::Off } else { dot_for(device.state, device.paused) });
         ui.add_space(SPACE_2);
         ui.label(egui::RichText::new(device.label()).size(FONT_TITLE).color(t.text));
         ui.add_space(SPACE_2);
         ui.label(egui::RichText::new(&device.addr).size(FONT_SMALL).color(t.text_weak));
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let color = match device.state {
-                DeviceState::Streaming if !device.paused => crate::theme::STATUS_OK,
-                DeviceState::Streaming | DeviceState::Connecting | DeviceState::Blocked => {
-                    crate::theme::STATUS_WARN
-                }
-                DeviceState::DriverMissing => crate::theme::STATUS_ERR,
-                DeviceState::Idle => crate::theme::STATUS_IDLE,
-            };
-            widgets::badge(ui, &t, device.state.label(), color);
-            if device.transport != crate::core::log_parse::Transport::None {
+            if stopped {
+                widgets::badge(ui, &t, "发送端未运行", crate::theme::STATUS_IDLE);
+            } else {
+                let color = match device.state {
+                    DeviceState::Streaming if !device.paused => crate::theme::STATUS_OK,
+                    DeviceState::Streaming | DeviceState::Connecting | DeviceState::Blocked => {
+                        crate::theme::STATUS_WARN
+                    }
+                    DeviceState::DriverMissing => crate::theme::STATUS_ERR,
+                    DeviceState::Idle => crate::theme::STATUS_IDLE,
+                };
+                widgets::badge(ui, &t, device.state.label(), color);
+            }
+            if !stopped && device.transport != crate::core::log_parse::Transport::None {
                 widgets::badge(ui, &t, device.transport.label(), t.accent);
             }
         });
@@ -91,8 +96,21 @@ fn device_card(app: &mut App, ui: &mut Ui, device: &crate::core::state::Device, 
 
     ui.add_space(SPACE_2);
 
+    if stopped {
+        glass::card(ui, &t, |ui| {
+            ui.label(
+                egui::RichText::new(
+                    "发送端（opendisplay-win.exe）当前没有在运行，不会自动发起连接。下面若显示「连接中/正在串流」只是历史日志。点右下角「启动并连接」开始投屏。",
+                )
+                .size(FONT_BODY)
+                .color(t.text_weak),
+            );
+        });
+        ui.add_space(SPACE_2);
+    }
+
     // The numbers, only when they mean something.
-    if device.state == DeviceState::Streaming {
+    if !stopped && device.state == DeviceState::Streaming {
         glass::card(ui, &t, |ui| {
             ui.horizontal(|ui| {
                 metric(ui, &t, "画面", &device.metrics.summary());
@@ -134,6 +152,7 @@ fn device_card(app: &mut App, ui: &mut Ui, device: &crate::core::state::Device, 
 
     // The reason, when there is one. This is the line that turns "not
     // connected" into something the user can act on.
+    if !stopped {
     if let Some(reason) = &device.reason {
         glass::card(ui, &t, |ui| {
             ui.horizontal(|ui| {
@@ -160,48 +179,66 @@ fn device_card(app: &mut App, ui: &mut Ui, device: &crate::core::state::Device, 
         });
         ui.add_space(SPACE_2);
     }
+    }
 
     if device.head_cloned {
         glass::card(ui, &t, |ui| {
             ui.label(
                 egui::RichText::new(
-                    "iPad 屏幕正与真实屏幕克隆。发送端不会改它的模式——先在托盘的「iPad screen」里把它解克隆。",
+                    "iPad 屏幕正与真实屏幕克隆。发送端不会改克隆屏的模式——解克隆后它会自动按 iPad 方向转成竖屏。",
                 )
                 .size(FONT_BODY)
                 .color(t.text_weak),
             );
+            ui.horizontal(|ui| {
+                if ui.button("解克隆放右侧").clicked() {
+                    app.set_dual_side("right");
+                }
+                if ui.button("解克隆放左侧").clicked() {
+                    app.set_dual_side("left");
+                }
+            });
         });
         ui.add_space(SPACE_2);
     }
 
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        if let Some(index) = index {
-            if ui.button("移除").clicked() {
-                app.confirm = Some(Confirm {
-                    title: format!("从列表中移除 {}？", device.label()),
-                    body: "只会改配置并重启发送端；iPad 上的 App 不受影响。".into(),
-                    accept: "移除".into(),
-                    action: ConfirmAction::RemoveDevice(index),
-                });
+        if stopped {
+            if ui.button("启动并连接").clicked() {
+                app.connect_now();
             }
-        }
-        if ui.button("看它的日志").clicked() {
-            app.log_device_filter = Some(device.addr.clone());
-            app.nav = crate::app::Nav::Logs;
-        }
-        if ui.button("复制地址").clicked() {
-            widgets::copy_to_clipboard(ui, &device.addr);
-            app.toast(Level::Good, "已复制地址", device.addr.clone());
-        }
-        if device.state == DeviceState::Streaming && ui.button("断开").clicked() {
-            app.toast(
-                Level::Info,
-                "断开需要重启发送端",
-                "把设备从列表里移除并重启就是断开；单独断开一台要通过官方托盘。",
-            );
-        }
-        if device.state == DeviceState::Idle && ui.button("重连").clicked() {
-            app.request_restart();
+        } else {
+            if let Some(index) = index {
+                if ui.button("移除").clicked() {
+                    app.confirm = Some(Confirm {
+                        title: format!("从列表中移除 {}？", device.label()),
+                        body: "只会改配置并重启发送端；iPad 上的 App 不受影响。".into(),
+                        accept: "移除".into(),
+                        action: ConfirmAction::RemoveDevice(index),
+                    });
+                }
+            }
+            if ui.button("看它的日志").clicked() {
+                app.log_device_filter = Some(device.addr.clone());
+                app.nav = crate::app::Nav::Logs;
+            }
+            if ui.button("复制地址").clicked() {
+                widgets::copy_to_clipboard(ui, &device.addr);
+                app.toast(Level::Good, "已复制地址", device.addr.clone());
+            }
+            if device.state == DeviceState::Streaming && ui.button("断开").clicked() {
+                app.toast(
+                    Level::Info,
+                    "断开需要重启发送端",
+                    "把设备从列表里移除并重启就是断开；单独断开一台要通过官方托盘。",
+                );
+            }
+            if matches!(device.state, DeviceState::Idle | DeviceState::Connecting) && ui.button("重连").clicked() {
+                app.request_restart();
+            }
+            if ui.button("双屏排版到右侧").clicked() {
+                app.set_dual_side("right");
+            }
         }
     });
 
@@ -227,6 +264,9 @@ fn non_empty(text: &str) -> &str {
 
 /// The summary line the status bar uses, kept next to the page that owns it.
 pub fn summary(app: &App) -> String {
+    if app.sender_known_stopped() {
+        return "发送端未运行".into();
+    }
     let streaming = app.book.streaming_count();
     let total = app.book.devices.len();
     if total == 0 {

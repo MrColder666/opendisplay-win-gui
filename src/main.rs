@@ -86,6 +86,11 @@ fn main() {
     let viewport = egui::ViewportBuilder::default()
         .with_title("opendisplay-win")
         .with_app_id("opendisplay-win-gui")
+        .with_icon(egui::IconData {
+            rgba: include_bytes!("../assets/icon-64.rgba").to_vec(),
+            width: 64,
+            height: 64,
+        })
         .with_inner_size(egui::vec2(window.width, window.height))
         .with_min_inner_size(egui::vec2(480.0, 360.0))
         .with_maximized(window.maximized)

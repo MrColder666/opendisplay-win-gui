@@ -250,6 +250,9 @@ pub struct App {
     pub manual_nickname: String,
     pub supervisor: Supervisor,
     pub processes: Vec<SenderProcess>,
+    /// Set after the first process poll returns, so the UI never mistakes the
+    /// initial empty list for a stopped sender.
+    pub processes_polled: bool,
     pub toasts: Vec<Toast>,
     next_toast_id: u64,
     pub confirm: Option<Confirm>,
@@ -330,6 +333,7 @@ impl App {
             manual_nickname: String::new(),
             supervisor: Supervisor::default(),
             processes: Vec::new(),
+            processes_polled: false,
             toasts: Vec::new(),
             next_toast_id: 1,
             confirm: None,
@@ -514,6 +518,68 @@ impl App {
     }
 
     // ----- actions ------------------------------------------------------
+
+    /// Whether any sender process (tray, headless, or GUI-managed) is alive.
+    pub fn sender_running(&self) -> bool {
+        !self.processes.is_empty() || !self.supervisor.senders.is_empty()
+    }
+
+    /// True when we know the sender is not running, so log-derived device
+    /// states are historical rather than live.
+    pub fn sender_known_stopped(&self) -> bool {
+        self.processes_polled && !self.sender_running()
+    }
+
+    /// One-click connect from a device card: starts the sender immediately
+    /// when it is stopped (nothing to interrupt, so no confirm dialog), or
+    /// asks to restart it when it is already running.
+    pub fn connect_now(&mut self) {
+        if self.sender_running() {
+            self.request_restart();
+        } else {
+            self.toast(Level::Info, "正在启动发送端", "启动后会自动连接列表里的 iPad。");
+            self.restart_sender();
+            self.last_slow_poll = Instant::now() - SLOW_POLL;
+        }
+    }
+
+    /// Runs `--dual-screen <side>` in the background (un-clones and extends).
+    pub fn set_dual_side(&mut self, side: &str) {
+        let Some(exe) = self.settings.exe.clone() else {
+            self.toast(Level::Error, "找不到发送端", "先在设置里指定 opendisplay-win.exe 的位置。");
+            return;
+        };
+        if self.busy.is_some() {
+            self.toast(Level::Warn, "上一个命令还在跑", "等它结束再试。");
+            return;
+        }
+        self.busy = Some(format!("正在把 iPad 放到{side}侧扩展屏…"));
+        let title = format!("--dual-screen {side}");
+        let tx = self.jobs_tx.clone();
+        let args = vec!["--dual-screen".to_string(), side.to_string()];
+        let thread_args = args.clone();
+        std::thread::spawn(move || {
+            let arg_refs: Vec<&str> = thread_args.iter().map(|s| s.as_str()).collect();
+            match commands::run_one_off(&exe, &arg_refs, Duration::from_secs(25)) {
+                Ok(result) => {
+                    let _ = tx.send(JobResult::Command { title, result });
+                }
+                Err(e) => {
+                    let _ = tx.send(JobResult::Command {
+                        title,
+                        result: CommandResult {
+                            args: thread_args,
+                            exit_code: -1,
+                            output: format!("无法启动命令：{e}"),
+                            output_missing: false,
+                            timed_out: false,
+                            elapsed: Duration::ZERO,
+                        },
+                    });
+                }
+            }
+        });
+    }
 
     pub fn request_restart(&mut self) {
         self.confirm = Some(Confirm {
@@ -712,6 +778,7 @@ impl App {
                 }
                 JobResult::Processes(list) => {
                     self.processes = list;
+                    self.processes_polled = true;
                 }
             }
         }
