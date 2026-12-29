@@ -39,6 +39,9 @@ pub struct Tokens {
     pub vibrancy: bool,
     pub hairline: Stroke,
     pub pane_fill: Color32,
+    /// Near-opaque fill for floating layers (modals, palette, toasts) sitting
+    /// above page content: a translucent modal lets text bleed through.
+    pub modal_fill: Color32,
     pub card_fill: Color32,
     pub control_fill: Color32,
     pub control_hover: Color32,
@@ -109,6 +112,11 @@ impl Tokens {
             vibrancy,
             hairline: Stroke::new(1.0, hairline_color),
             pane_fill,
+            modal_fill: if dark {
+                Color32::from_rgba_unmultiplied(0x23, 0x26, 0x2D, 250)
+            } else {
+                Color32::from_rgba_unmultiplied(0xF9, 0xFA, 0xFC, 250)
+            },
             card_fill,
             control_fill,
             control_hover,

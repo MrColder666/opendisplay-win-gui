@@ -10,6 +10,9 @@ use crate::theme::{FONT_BODY, FONT_SMALL, SPACE_2, SPACE_3, SPACE_4};
 use crate::ui::widgets::{self, DotKind};
 
 const TITLE_BAR_HEIGHT: f32 = 38.0;
+/// Width of the left navigation rail (kept narrow so portrait iPad preview
+/// text and cards get the room).
+const SIDEBAR_WIDTH: f32 = 176.0;
 /// How close to the window edge a press starts a resize. Narrower than the
 /// pane margins, so no control sits inside it.
 const RESIZE_EDGE: f32 = 5.0;
@@ -30,16 +33,43 @@ pub fn title_bar(app: &mut App, ui: &mut Ui) {
         )
         .show(ui, |ui| {
             ui.horizontal_centered(|ui| {
-                // Drag region: an empty strip that starts a window drag.
+                // Left: identity. Drawn first so it sits on the left edge.
+                widgets::status_dot(
+                    ui,
+                    if app.book.streaming_count() > 0 {
+                        DotKind::Live
+                    } else if app.book.tray_conflict.is_some() {
+                        DotKind::Bad
+                    } else {
+                        DotKind::Off
+                    },
+                );
+                ui.add_space(SPACE_2);
+                ui.label(
+                    egui::RichText::new("opendisplay-win")
+                        .size(FONT_BODY)
+                        .strong()
+                        .color(t.text),
+                );
+                ui.label(
+                    egui::RichText::new(app.settings.mode.label())
+                        .size(FONT_SMALL)
+                        .color(t.text_weak),
+                );
+                ui.add_space(SPACE_3);
+
+                // Middle: whatever is left between the label and the three
+                // window buttons is a drag surface.
+                let drag_width = (ui.available_width() - 3.0 * 40.0 - SPACE_2).max(24.0);
                 let drag = ui.allocate_response(
-                    egui::vec2(ui.available_width() - 3.0 * 44.0 - 160.0, TITLE_BAR_HEIGHT),
-                    Sense::click(),
+                    egui::vec2(drag_width, TITLE_BAR_HEIGHT),
+                    Sense::click_and_drag(),
                 );
                 if drag.double_clicked() {
                     let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
                     ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
-                } else if drag.is_pointer_button_down_on() {
-                    // The top 6px belong to the resize handle.
+                } else if drag.drag_started() {
+                    // The top few px belong to the resize handle.
                     let near_top = ctx
                         .input(|i| i.pointer.hover_pos())
                         .map(|p| p.y - ctx.input(|i| i.viewport_rect().top()) <= RESIZE_EDGE)
@@ -49,68 +79,84 @@ pub fn title_bar(app: &mut App, ui: &mut Ui) {
                     }
                 }
 
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    widgets::status_dot(
-                        ui,
-                        if app.book.streaming_count() > 0 {
-                            DotKind::Live
-                        } else if app.book.tray_conflict.is_some() {
-                            DotKind::Bad
-                        } else {
-                            DotKind::Off
-                        },
-                    );
-                    ui.add_space(SPACE_2);
-                    ui.label(
-                        egui::RichText::new("opendisplay-win")
-                            .size(FONT_BODY)
-                            .strong()
-                            .color(t.text),
-                    );
-                    ui.label(
-                        egui::RichText::new(app.settings.mode.label())
-                            .size(FONT_SMALL)
-                            .color(t.text_weak),
-                    );
-                });
-
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if window_button(ui, &t, "✕", "关闭").clicked() {
-                        // Closing hides to the tray: the sender keeps running.
-                        ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-                        ctx.send_viewport_cmd(ViewportCommand::Visible(false));
-                        app.hidden_to_tray = true;
-                    }
-                    if window_button(ui, &t, "▢", "最大化 / 还原").clicked() {
-                        let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
-                        ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
-                    }
-                    if window_button(ui, &t, "—", "最小化").clicked() {
-                        ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
-                    }
-                });
+                // Right: minimize, maximize/restore, close.
+                if window_button(ui, &t, WinIcon::Minimize, "最小化").clicked() {
+                    ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+                }
+                if window_button(ui, &t, WinIcon::Maximize, "最大化 / 还原").clicked() {
+                    let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                    ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
+                }
+                if window_button(ui, &t, WinIcon::Close, "关闭").clicked() {
+                    // Closing hides to the tray: the sender keeps running.
+                    ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+                    ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+                    app.hidden_to_tray = true;
+                }
             });
         });
 }
 
-fn window_button(ui: &mut Ui, t: &crate::theme::Tokens, glyph: &str, tip: &str) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(40.0, TITLE_BAR_HEIGHT - 12.0), Sense::click());
+#[derive(Clone, Copy)]
+enum WinIcon {
+    Minimize,
+    Maximize,
+    Close,
+}
+
+/// A window caption button drawn with strokes rather than font glyphs: some
+/// of the Segoe/Win32 geometric symbols are missing from system fonts and
+/// used to render as tofu boxes.
+fn window_button(ui: &mut Ui, t: &crate::theme::Tokens, icon: WinIcon, tip: &str) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(40.0, 26.0), Sense::click());
+    let close_hovered = matches!(icon, WinIcon::Close) && response.hovered();
     if response.hovered() {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(6), t.control_hover);
+        let fill = if close_hovered {
+            egui::Color32::from_rgb(0xC4, 0x2B, 0x1C)
+        } else {
+            t.control_hover
+        };
+        ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
     }
-    ui.painter().text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        glyph,
-        egui::FontId::proportional(FONT_BODY),
-        t.text,
-    );
+    let c = rect.center();
+    let ink = if close_hovered { egui::Color32::WHITE } else { t.text };
+    let stroke = egui::Stroke::new(1.3, ink);
+    match icon {
+        WinIcon::Minimize => {
+            ui.painter().line_segment([egui::pos2(c.x - 5.0, c.y), egui::pos2(c.x + 5.0, c.y)], stroke);
+        }
+        WinIcon::Maximize => {
+            ui.painter().rect_stroke(
+                egui::Rect::from_center_size(c, egui::vec2(10.0, 10.0)),
+                CornerRadius::same(1),
+                stroke,
+                egui::StrokeKind::Inside,
+            );
+        }
+        WinIcon::Close => {
+            ui.painter().line_segment([egui::pos2(c.x - 4.5, c.y - 4.5), egui::pos2(c.x + 4.5, c.y + 4.5)], stroke);
+            ui.painter().line_segment([egui::pos2(c.x - 4.5, c.y + 4.5), egui::pos2(c.x + 4.5, c.y - 4.5)], stroke);
+        }
+    }
     response.on_hover_text(tip)
 }
 
-/// The sidebar: five destinations, each with its number key.
+/// The sidebar: five destinations, each with its number key. Lives in its
+/// own `Panel::left` so it occupies real space beside the central pane
+/// instead of being painted under it.
 pub fn sidebar(app: &mut App, ui: &mut Ui) {
+    let t = app.tokens.clone();
+    egui::Panel::left("sidebar")
+        .resizable(false)
+        .exact_size(SIDEBAR_WIDTH)
+        .show_separator_line(true)
+        .frame(Frame::new().fill(t.backdrop).inner_margin(Margin::symmetric(SPACE_2 as i8, SPACE_2 as i8)))
+        .show(ui, |ui| {
+            sidebar_body(app, ui);
+        });
+}
+
+fn sidebar_body(app: &mut App, ui: &mut Ui) {
     let t = app.tokens.clone();
     ui.add_space(SPACE_2);
     for nav in Nav::ALL {
@@ -329,7 +375,7 @@ pub fn confirm_modal(app: &mut App, ctx: &egui::Context) {
     Modal::new(egui::Id::unique("confirm-modal"))
         .frame(
             Frame::new()
-                .fill(if t.vibrancy { t.pane_fill } else { t.card_fill })
+                .fill(t.modal_fill)
                 .stroke(t.hairline_px(ctx))
                 .corner_radius(CornerRadius::same(crate::theme::RADIUS_PANE))
                 .inner_margin(Margin::same(SPACE_4 as i8))

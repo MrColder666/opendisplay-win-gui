@@ -25,7 +25,7 @@ pub fn draw(app: &mut App, ctx: &egui::Context) {
     Modal::new(egui::Id::unique("wizard"))
         .frame(
             Frame::new()
-                .fill(if t.vibrancy { t.pane_fill } else { t.card_fill })
+                .fill(t.modal_fill)
                 .stroke(t.hairline_px(ctx))
                 .corner_radius(CornerRadius::same(RADIUS_PANE))
                 .inner_margin(Margin::same(SPACE_4 as i8))

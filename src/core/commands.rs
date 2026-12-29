@@ -8,7 +8,10 @@
 //! exit code is always reported.
 
 use std::path::{Path, PathBuf};
+use std::os::windows::process::CommandExt;
 use std::process::{Child, Command, Stdio};
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 use std::time::{Duration, Instant};
 
 use super::paths;
@@ -54,6 +57,11 @@ pub fn run_one_off(exe: &Path, args: &[&str], timeout: Duration) -> std::io::Res
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        // Tell the sender to write log-<pid>.txt rather than attaching to some
+        // ancestor's console (which happens when spawned from non-console
+        // processes and loses all output).
+        .env("ODW_NO_CONSOLE", "1")
         .spawn()?;
     let pid = child.id();
     let log = paths::pid_log(pid);
@@ -396,5 +404,18 @@ mod tests {
         let timed_out = CommandResult { timed_out: true, ..ok };
         assert!(!timed_out.ok());
         assert_eq!(timed_out.summary(), "超时（0.3s）");
+    }
+    #[test]
+    fn run_one_off_reads_log_even_when_launcher_has_a_console() {
+        let exe = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../opendisplay-win/build_check/opendisplay-win.exe");
+        if !exe.exists() {
+            return; // sender not built on this machine
+        }
+        let r = run_one_off(&exe, &["--ble-self-test"], std::time::Duration::from_secs(40))
+            .expect("spawn sender");
+        assert_eq!(r.exit_code, 0, "output: {}", r.output);
+        assert!(!r.output_missing, "expected log output, got none");
+        assert!(r.output.contains("ble self-test: ok"), "unexpected output: {}", r.output);
     }
 }

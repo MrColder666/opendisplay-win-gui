@@ -79,7 +79,6 @@ fn main() {
             std::process::exit(2);
         }
     };
-
     let settings = app::GuiSettings::load();
     let vibrancy = cli.vibrancy.unwrap_or(settings.vibrancy);
     let window = settings.window;

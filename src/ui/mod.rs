@@ -38,6 +38,10 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
     chrome::resize_handles(&ctx);
     chrome::title_bar(app, ui);
 
+    // Panels must all be added before the CentralPanel, which fills whatever
+    // space they leave. Otherwise the bottom bar is squeezed out and the page
+    // is painted over the sidebar.
+    chrome::status_bar(app, ui);
     if narrow {
         chrome::tab_row(app, ui);
     } else {
@@ -53,8 +57,6 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
         .show(ui, |ui| {
             page_area(app, ui);
         });
-
-    chrome::status_bar(app, ui);
 
     toast::draw(app, &ctx);
     palette::draw(app, &ctx);

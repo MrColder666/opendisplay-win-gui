@@ -33,7 +33,7 @@ pub fn draw(app: &mut App, ctx: &egui::Context) {
                         Level::Info => t.accent,
                     };
                     Frame::new()
-                        .fill(if t.vibrancy { t.pane_fill } else { t.card_fill })
+                        .fill(t.modal_fill)
                         .stroke(t.hairline_px(ctx))
                         .corner_radius(CornerRadius::same(RADIUS_PANE))
                         .inner_margin(Margin::same(SPACE_3 as i8))
