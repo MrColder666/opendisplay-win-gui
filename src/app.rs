@@ -300,6 +300,12 @@ impl App {
         }
         for line in &log_lines {
             if let Some((_, ev)) = log_parse::parse(line) {
+                // A mutex conflict from an earlier run is historical, not the
+                // current state. Only live conflicts corroborated by the process
+                // list should show the red "another tray is running" warning.
+                if matches!(ev, Event::TrayAlreadyRunning { .. }) {
+                    continue;
+                }
                 book.apply(&ev);
             }
         }
@@ -779,6 +785,11 @@ impl App {
                 JobResult::Processes(list) => {
                     self.processes = list;
                     self.processes_polled = true;
+                    if !self.sender_running() {
+                        // No tray or headless sender is alive: a stale mutex
+                        // conflict cannot describe the current desktop.
+                        self.book.tray_conflict = None;
+                    }
                 }
             }
         }
@@ -791,6 +802,13 @@ impl App {
         }
         for line in &lines {
             if let Some((_, ev)) = log_parse::parse(line) {
+                if matches!(ev, Event::TrayAlreadyRunning { .. })
+                    && self.sender_known_stopped()
+                {
+                    // The tray that lost the mutex already exited; a startup
+                    // race must not leave a permanent error on the sidebar.
+                    continue;
+                }
                 self.book.apply(&ev);
                 self.clear_resolved_notices(&ev);
             }
