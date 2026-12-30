@@ -5,6 +5,8 @@
 //! log, edits its config, runs its one-off commands and (in managed mode)
 //! starts its headless senders.
 
+#![windows_subsystem = "windows"]
+
 mod app;
 mod core;
 mod theme;
@@ -38,6 +40,23 @@ struct Cli {
     vibrancy: Option<bool>,
 }
 
+/// Attach to the invoking terminal's console only when printing CLI help/errors,
+/// so double-clicking the app never spawns a black console window.
+#[cfg(windows)]
+fn attach_parent_console() {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn AttachConsole(dw_process_id: u32) -> i32;
+    }
+    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+    unsafe {
+        AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+
+#[cfg(not(windows))]
+fn attach_parent_console() {}
+
 fn parse_cli() -> Result<Cli, String> {
     let mut cli = Cli {
         exe: None,
@@ -49,6 +68,7 @@ fn parse_cli() -> Result<Cli, String> {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "-h" | "--help" => {
+                attach_parent_console();
                 print!("{USAGE}");
                 std::process::exit(0);
             }
@@ -75,6 +95,7 @@ fn main() {
     let cli = match parse_cli() {
         Ok(cli) => cli,
         Err(message) => {
+            attach_parent_console();
             eprintln!("{message}\n\n{USAGE}");
             std::process::exit(2);
         }
@@ -117,6 +138,7 @@ fn main() {
     );
 
     if let Err(e) = result {
+        attach_parent_console();
         eprintln!("界面启动失败：{e}");
         std::process::exit(1);
     }

@@ -63,6 +63,12 @@ pub fn ensure_gui_dir() {
 /// exists, so the wizard can skip the file picker on a normal install.
 pub fn find_sender_exe() -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
+    // Prefer a sender packaged right next to this GUI (self-contained install dir).
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("opendisplay-win.exe"));
+        }
+    }
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
         candidates.push(
             PathBuf::from(&local)
@@ -73,13 +79,6 @@ pub fn find_sender_exe() -> Option<PathBuf> {
     }
     if let Some(pf) = std::env::var_os("ProgramFiles") {
         candidates.push(PathBuf::from(&pf).join("opendisplay-win").join("opendisplay-win.exe"));
-    }
-    // A build sitting next to this GUI (the layout of this workspace).
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("opendisplay-win.exe"));
-            candidates.push(dir.join("..").join("opendisplay-win").join("build_check").join("opendisplay-win.exe"));
-        }
     }
     candidates.into_iter().find(|p| p.is_file())
 }

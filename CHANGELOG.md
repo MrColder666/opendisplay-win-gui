@@ -1,5 +1,17 @@
 # Changelog
 
+## [v1.0.5] - 2026-12-30
+
+### 新增
+
+- 诊断页与命令面板新增「停用虚拟屏并收回窗口到主屏」（`--restore-main-desktop`）：一键移除空闲 MTT 虚拟屏、持久化驱动默认 `<count>0</count>` 并把漂到屏幕外/虚拟桌面的窗口拉回主屏。
+
+### 修复
+
+- 修复 GUI 以控制台子系统（PE Subsystem = 3）编译导致双击或从开始菜单启动时总是伴随弹出一个黑色命令行窗口的问题：在 `main.rs` 顶部添加 `#![windows_subsystem = "windows"]`，改为纯窗口子系统（Subsystem = 2）。
+- 保留命令行诊断体验：仅在执行 `-h` / `--help`、参数报错或界面启动失败需要打印文字时，通过 `AttachConsole(ATTACH_PARENT_PROCESS)` 临时附加到调用方终端输出。
+- 发送端查找优先使用 GUI 自身同目录的 `opendisplay-win.exe`（自包含安装目录），不再默认检索源码构建目录 `build_check` 中的临时产物。
+
 ## [v1.0.4] - 2026-12-29
 
 ### 变更

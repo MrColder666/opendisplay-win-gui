@@ -212,6 +212,13 @@ pub fn diagnostics() -> Vec<Diagnostic> {
             needs_admin: true,
         },
         Diagnostic {
+            key: "restore-main-desktop",
+            title: "停用虚拟屏并收回窗口到主屏",
+            detail: "未启用副屏时移除 MTT 虚拟屏拓扑并关闭驱动默认虚拟屏（count=0），把漂到虚拟桌面/屏幕外的窗口拉回主屏",
+            args: vec!["--restore-main-desktop".into()],
+            needs_admin: false,
+        },
+        Diagnostic {
             key: "restore-topology",
             title: "恢复显示拓扑",
             detail: "回到应用双屏布局之前保存的拓扑",
